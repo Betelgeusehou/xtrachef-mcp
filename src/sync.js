@@ -76,11 +76,27 @@ export function health(now = new Date()) {
   };
 }
 
-async function alert(h) {
+// Alert body for the webhook. Slack incoming webhooks (hooks.slack.com) take JSON {text};
+// anything else (e.g. ntfy.sh) gets plain text with ntfy headers, as before.
+export function alertRequest(url, h) {
+  const lines = h.problems.join("\n");
+  if (/^https:\/\/hooks\.slack\.com\//.test(url)) {
+    const fix = "Fix: run the nightly xtraCHEF export (Invoices page, Download) into the 'xtraCHEF Exports' Drive folder, then xtrachef_sync_now.";
+    return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: `:warning: xtraCHEF invoices are not flowing\n${lines}\n${fix}` }) };
+  }
+  return { method: "POST", headers: { "Content-Type": "text/plain", Title: "xtraCHEF sync alert", Priority: "high" }, body: lines };
+}
+
+// One alert per Chicago day for the same problem set, so four nightly checks don't send four pings.
+async function alert(h, now = new Date()) {
   const url = env("XTRACHEF_ALERT_WEBHOOK", "");
   if (!url || h.state === "ok") return;
+  const s = readStatus() || {};
+  const key = `${localDate(now)}|${h.problems.join("|")}`;
+  if (s.lastAlertKey === key) return;
   try {
-    await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain", Title: "xtraCHEF sync alert", Priority: "high" }, body: h.problems.join("\n") });
+    await fetch(url, alertRequest(url, h));
+    writeStatus({ ...(readStatus() || {}), lastAlertKey: key, lastAlertAt: now.toISOString() });
   } catch (e) { console.error("[xtrachef-sync] alert webhook failed:", e?.message || e); }
 }
 
