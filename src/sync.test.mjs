@@ -45,4 +45,10 @@ test('drive sync: loads newest export once, skips the same file, dashboard gets 
   const r3=await sync.syncNow({connect:failing});assert.equal(r3.ok,false);assert.equal(sync.health().state,'ALERT');
  }finally{srv.close();}
 });
+test('alert body: Slack webhooks get JSON text, others plain text',()=>{
+ const h={state:'ALERT',problems:['No new invoices uploaded to xtraCHEF in 2 days (newest upload 2026-12-09).']};
+ const s=sync.alertRequest('https://hooks.slack.com/services/T/B/x',h);
+ assert.equal(s.headers['Content-Type'],'application/json');const j=JSON.parse(s.body);assert.match(j.text,/not flowing/);assert.match(j.text,/2 days/);
+ const n=sync.alertRequest('https://ntfy.sh/topic',h);assert.equal(n.headers['Content-Type'],'text/plain');assert.equal(n.body,h.problems[0]);
+});
 test.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
